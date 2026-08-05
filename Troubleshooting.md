@@ -48,14 +48,47 @@ squarepeg always tries to surface the apiserver's own `Status.message` (from the
 |---|---|
 | 400 | "the apiserver rejected the manifest as malformed; run with `--dry-run` to inspect it" — commonly a field with the wrong *shape* in `kubernetes`/`job` passthrough config (e.g. `nodeSelector` written as a bare `key=value` string instead of a mapping, or `annotations` written as a list instead of a mapping) |
 | 401 | "authentication failed; try `kubectl get pods` to check your credentials" |
-| 403 | "permission denied; check with `kubectl auth can-i create pods`" |
+| 403 (RBAC) | "permission denied; check with `kubectl auth can-i create pods`" |
+| 403 (ResourceQuota) | A **different** hint replaces the RBAC one above when the message contains `failed quota` — see [below](#resourcequota-rejections-403). |
 | 404 | "not found; check the namespace exists" |
 | 409 | "already exists; omit `--name`, or clean up a `--keep`'d previous run" |
 | 422 | "the apiserver rejected the manifest; run with `--dry-run` to inspect it" — the most common symptom of a typo in `kubernetes`/`job` passthrough config, since that section is otherwise unvalidated by squarepeg |
 
+#### ResourceQuota rejections (403)
+
+Some clusters/namespaces enforce a `ResourceQuota` that requires every container to declare CPU/memory requests (and sometimes limits). Because squarepeg doesn't set any resources block unless you ask it to, a plain `squarepeg run alpine ...` on such a cluster fails with something like:
+
+```
+squarepeg: failed to create pod 'squarepeg-alpine-163c34': pods "squarepeg-alpine-163c34"
+is forbidden: failed quota: quota: must specify requests.cpu for: main; requests.memory for: main
+(the target namespace enforces a ResourceQuota requiring cpu/memory requests (and possibly
+limits) on every container; set --cpus/--memory (or --request-cpu/--request-memory/--limit-cpu/
+--limit-memory), or 'defaults.cpus'/'defaults.memory' in config so you don't have to pass them
+on every run)
+```
+
+This is an HTTP 403 from the apiserver, but it has **nothing to do with RBAC permissions** — squarepeg detects the `failed quota` wording in the rejection message and swaps in this quota-specific hint instead of the generic "check with `kubectl auth can-i`" one, since that would send you down the wrong troubleshooting path entirely.
+
+Fix by either passing `--cpus`/`--memory` (or the more explicit `--request-cpu`/`--request-memory`/`--limit-cpu`/`--limit-memory`) on each run, or — the more usual fix for a cluster you use repeatedly — setting `defaults.cpus`/`defaults.memory` in your config so every run gets sane defaults without needing the flags each time. See [Configuration → The `defaults` section](Configuration#the-defaults-section).
+
 ## Interrupt (exit code 130)
 
 Ctrl+C (or SIGTERM) during a run. See [Execution Lifecycle → Interrupt handling](Execution-Lifecycle#interrupt-handling-ctrl-c) for the two-stage behaviour — the first press cleans up and exits `130`; a second press abandons the resource running instead.
+
+## Unexpected resource deletion
+
+Every run's cleanup step also sweeps *your own* other orphaned squarepeg resources in the namespace (see [Execution Lifecycle → The orphan sweep](Execution-Lifecycle#the-orphan-sweep)). This can surprise you in a few specific ways:
+
+**"An old pod I expected to still be there is gone."** Two recognisably different scenarios:
+
+- *A pod that had finished* — it was `Succeeded`/`Failed` for longer than `orphan_sweep_min_age` (default 300s).
+- *A pod that was stuck and never started* — typically one showing `ImagePullBackOff`/`ErrImagePull`/`InvalidImageName` in `kubectl get pods`, left behind by a squarepeg process that was killed before it could clean up after its own typo'd image reference. This is the scenario most likely to catch you off guard, since such a pod can sit in `Pending` for days and start to feel permanent — and you may well have been about to `kubectl describe` it to find out what was wrong with the image reference.
+
+If you want to keep a pod like this around for inspection, pass `--keep` on the run (or set `orphan_sweep: false`) — `kubectl describe pod`, or the events squarepeg already printed to `stderr` on fail-fast, give the same diagnosis without needing the pod to survive. To see what's currently sweepable in a namespace: `kubectl get pods,jobs -l app.kubernetes.io/managed-by=squarepeg,squarepeg.io/created-by=<you>`.
+
+**"My `--keep`'d pod disappeared."** A pod kept by a version of squarepeg *older than the orphan sweep feature* carries no `squarepeg.io/keep` label, so it's indistinguishable from a genuine orphan — the first post-upgrade run may sweep it. There's no way to recover that distinction after the fact. If you have something in this state right now: label it manually (`kubectl label pod NAME squarepeg.io/keep=true`), or set `orphan_sweep: false` before your first run on the upgraded version. Note the sweep only ever touches resources matching *your own* `created-by`, so a teammate's `--keep`'d pod was never at risk.
+
+**`orphan sweep skipped: ... 403 ...` printed on every run.** The namespace's Role likely lacks `list` on pods/jobs (a broader grant than the `create`/`delete`/`get` squarepeg otherwise needs). Harmless — this run's own outcome is never affected — but if it bothers you, either set `orphan_sweep: false` in config, or ask whoever manages the namespace's RBAC for the `list` verb.
 
 ## General debugging tips
 

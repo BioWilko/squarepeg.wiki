@@ -8,7 +8,7 @@ Lowest precedence to highest — each layer can override just the keys it cares 
 
 | Order | Source | Notes |
 |---|---|---|
-| 1 | Built-in defaults | Not a file — hardcoded fallbacks (`mode: pod`, `timeout: 300`, `cleanup: true`, etc.) |
+| 1 | Built-in defaults | Not a file — hardcoded fallbacks (`mode: pod`, `timeout: 300`, `cleanup: true`, `orphan_sweep: true`, `orphan_sweep_min_age: 300`, etc.) |
 | 2 | `~/.config/squarepeg/config.yaml` | The single default location. Silently skipped if it doesn't exist. Skip it entirely with `--no-default-config`. |
 | 3 | `$SQUAREPEG_CONFIG` | A **colon-separated list** of paths (same convention as `$PATH`/`$KUBECONFIG`), loaded left-to-right. A listed-but-missing file is an error (unlike the default location). |
 | 4 | `--config PATH` | Repeatable CLI flag, loaded in the order given, left-to-right. |
@@ -32,6 +32,8 @@ SQUAREPEG_CONFIG=/etc/squarepeg/site.yaml squarepeg run --config ~/my-overrides.
 | `quiet` | bool | Suppress squarepeg's own status messages. |
 | `allow_host_path_mounts` | bool | Opt in to `-v /host:/container` bind mounts (only sensible against a local cluster). |
 | `split_streams` | bool | Reserved for splitting stdout/stderr into separate streams (depends on an apiserver feature gate; not fully wired up yet). |
+| `orphan_sweep` | bool | Delete *your own* leftover squarepeg pods/jobs in the namespace as part of each run's cleanup — both finished-but-undeleted and never-started-and-stuck. `false` disables it. Requires `list` on pods/jobs (broader than the `create`/`delete`/`get` squarepeg otherwise needs) — see [Execution Lifecycle → Clean up](Execution-Lifecycle#7-clean-up). |
+| `orphan_sweep_min_age` | int (seconds) | Default `300`. How long a resource must have been finished — or, for a never-started pod, how long it must have existed — before it's eligible for the sweep. |
 | `defaults` | mapping | See [`defaults`](#the-defaults-section) below. |
 | `volumes` | mapping | Named volume sources; can also declare auto-mounts via `mount_path` — see [Volumes](#volumes) below. |
 | `kubernetes` | mapping | Arbitrary Kubernetes passthrough — see [below](#the-kubernetes-and-job-passthrough-sections). |

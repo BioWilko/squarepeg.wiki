@@ -28,8 +28,9 @@ Every Pod/Job squarepeg creates carries:
 | `app.kubernetes.io/managed-by` | `squarepeg` |
 | `squarepeg.io/run-id` | A random UUID, unique per invocation |
 | `squarepeg.io/created-by` | Your local username (sanitized to a valid label value) |
+| `squarepeg.io/keep` | Present (`"true"`) only when the resource was created with `--keep` or `cleanup: false`. Absent otherwise. |
 
-These make orphaned resources identifiable later (e.g. via `kubectl get pods -l app.kubernetes.io/managed-by=squarepeg`) if a run is ever interrupted before cleanup.
+These do more than make orphaned resources identifiable later (e.g. via `kubectl get pods -l app.kubernetes.io/managed-by=squarepeg`) — squarepeg *acts* on them: every run's cleanup step also sweeps other orphaned resources matching your own `created-by`, and `squarepeg.io/keep` is what exempts a deliberately-kept resource from that sweep. See [Clean up](#7-clean-up) below.
 
 ### Pod vs Job
 
@@ -69,6 +70,8 @@ ImagePullBackOff · ErrImagePull · InvalidImageName · CreateContainerConfigErr
 CreateContainerError · RunContainerError · CrashLoopBackOff
 ```
 
+This list matters beyond the current invocation, too: a pod left behind by a squarepeg process that died *before* it could react to one of these reasons (machine killed, `kill -9`, a network partition) is exactly what the orphan sweep's "stuck" category cleans up later — see [Clean up](#7-clean-up).
+
 If the pod is still `Pending` and something's blocking it (insufficient resources, an unschedulable node selector, an unbound PVC), squarepeg surfaces the relevant Kubernetes **events** to `stderr` — the difference between "it just hung" and "0/12 nodes available: insufficient memory".
 
 Once the container reaches `Running` (or has already terminated by the time squarepeg checks), startup is considered complete and the timeout no longer applies.
@@ -96,8 +99,25 @@ Once the container reaches `Succeeded`/`Failed`, squarepeg reads its final conta
 | Situation | Behaviour |
 |---|---|
 | Default | The Pod/Job is deleted once the exit code has been captured. Job deletion uses `propagationPolicy: Background` explicitly, so the child pod isn't orphaned. Deletion tolerates a 404 (already gone) without erroring. |
-| `--keep` | Nothing is deleted. squarepeg prints the exact `kubectl describe`/`kubectl logs` commands to inspect it afterwards. |
-| Job's `ttlSecondsAfterFinished` | A backstop, independent of squarepeg's own cleanup — if squarepeg itself is `kill -9`'d before it can delete anything, the cluster cleans up the Job on its own after this TTL elapses. |
+| `--keep` | Nothing is deleted, and it is labelled (`squarepeg.io/keep`) so future runs' orphan sweeps skip it too. squarepeg prints the exact `kubectl describe`/`kubectl logs` commands to inspect it afterwards. |
+| Job's `ttlSecondsAfterFinished` | A backstop for *completed* Jobs, independent of squarepeg's own cleanup — if squarepeg itself is `kill -9`'d before it can delete anything, the cluster cleans up the Job on its own after this TTL elapses. Bare Pods have no such mechanism at all, which is exactly why the orphan sweep below exists. |
+| Orphan sweep | Runs on every invocation, alongside (never instead of) the delete above — see below. |
+
+### The orphan sweep
+
+Beyond deleting *this* invocation's own resource, every run also opportunistically sweeps the namespace for **other** squarepeg-managed Pods/Jobs left behind by a previous invocation that crashed or was killed before it could clean up after itself (machine died, `kill -9`, a network partition). Two independent categories, because a resource that never managed to start looks nothing like one that finished and wasn't deleted:
+
+- **Finished but not deleted** — phase `Succeeded`/`Failed`, older than `orphan_sweep_min_age` (default 300s) since it finished. Never `Running`/`Pending`/`Unknown` at any age.
+- **Never managed to start** — phase `Pending` with a container stuck on one of the [fail-fast reasons](#4-create-and-wait-for-start) above (a typo'd image reference being the common cause), older than `orphan_sweep_min_age` since it was **created**. This category exists because such a pod never reaches a terminal phase — the kubelet retries the pull forever, and a bare Pod has no `backoffLimit`/TTL to stop it — so without the sweep it would sit in the namespace indefinitely. A pod that's merely *slow* to start (a large image pulling normally, an unbound PVC, pending scheduling) has no fail-fast reason and is **never** swept, however long it sits there.
+- Jobs are judged by their own `Complete`/`Failed` condition (or, for a Job whose child pod is stuck per the category above with no condition yet — e.g. `backoffLimit: 0` never records a failure — by that child's state) and deleted with Background propagation so child pods cascade. Job-owned pods are never deleted directly.
+
+Key properties:
+
+- **Scoped to your own resources only** — the sweep's label selector matches `squarepeg.io/created-by` against your own username, enforced server-side, so a teammate's resource in a shared namespace is never even returned by the apiserver, let alone touched.
+- **`--keep`'d resources are exempt**, via the `squarepeg.io/keep` label.
+- **Best-effort and cannot affect this run's own exit code.** A sweep failure (a transient API error, insufficient RBAC, anything) is logged to `stderr` and swallowed — it never changes the outcome of the run it rode along with.
+- **Orthogonal to `--keep`/`cleanup: false`** — a kept run still sweeps *other* orphans; these are independent decisions about independent resources.
+- Configurable via `orphan_sweep` (bool, default `true`) and `orphan_sweep_min_age` (seconds, default `300`) — see [Configuration](Configuration). No CLI flag exists for either; the sweep needs `list` permission on pods and Jobs in the namespace.
 
 ## Interrupt handling (Ctrl-C)
 
@@ -105,8 +125,8 @@ squarepeg installs handlers for `SIGINT`/`SIGTERM` for the duration of a run, im
 
 | Press | Effect |
 |---|---|
-| **First** Ctrl+C | Stops log streaming, waits for the exit-code extraction to finish, deletes the resource (unless `--keep`), and exits `130`. Prints a message telling you a second Ctrl+C will leave it running. |
-| **Second** Ctrl+C | Abandons cleanup immediately — the Pod/Job is left running in the cluster. Prints its name so you can find and manage it manually (`kubectl describe`/`kubectl delete`). |
+| **First** Ctrl+C | Stops log streaming, waits for the exit-code extraction to finish, deletes the resource (unless `--keep`) and runs the orphan sweep, and exits `130`. Prints a message telling you a second Ctrl+C will leave it running. |
+| **Second** Ctrl+C | Abandons cleanup immediately — the Pod/Job is left running in the cluster, and the orphan sweep is skipped too. Prints its name so you can find and manage it manually (`kubectl describe`/`kubectl delete`). |
 
 Exit code on interrupt is always `130` (`128 + SIGINT`), the standard shell convention.
 

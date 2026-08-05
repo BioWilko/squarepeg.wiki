@@ -55,10 +55,12 @@ Explicit `--request-*`/`--limit-*` flags override the `--cpus`/`--memory` shorth
 
 | Flag | Description |
 |---|---|
-| `--keep` | Don't delete the Pod/Job after it finishes. Prints the `kubectl describe`/`kubectl logs` commands to inspect it. |
+| `--keep` | Don't delete the Pod/Job after it finishes, **and** label it so future runs' [orphan sweeps](Execution-Lifecycle#7-clean-up) skip it too — `--keep` means "keep indefinitely", not "keep until my next run". Prints the `kubectl describe`/`kubectl logs` commands to inspect it. Covers a pod that never started, too (e.g. debugging a bad image reference). |
 | `--dry-run` | Print the fully-resolved manifest as YAML and exit, without creating anything or requiring a reachable cluster at all. |
 | `--dry-run-server` | Like `--dry-run`, but additionally validates the manifest against the apiserver. *(Not yet implemented — reserved for a future release.)* |
 | `--quiet` | Suppress squarepeg's own status/progress messages (still prints container output). |
+
+There is intentionally **no flag** to disable the orphan sweep — it's controlled by the `orphan_sweep`/`orphan_sweep_min_age` config keys instead (see [Configuration](Configuration)), since the reasons to disable it are cluster/policy-level, not per-invocation.
 
 ### Config
 
