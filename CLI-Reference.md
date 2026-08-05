@@ -90,6 +90,8 @@ Use this to debug "why is my namespace/resource/whatever what it is" once you ha
 | Host bind mount | `-v /host/path:/container/path` | **Rejected by default** — there's no "host" to bind to on a remote cluster. Errors with a suggestion to use a config-defined PVC-backed volume, or set `allow_host_path_mounts: true` in config if you're genuinely targeting a local cluster (e.g. kind/minikube). |
 | Read-only/read-write suffix | `-v refdata:/ref:ro` | Any of the above, plus `:ro` or `:rw` to set `readOnly` on the mount. |
 
+**Not every mounted volume comes from `-v` at all.** A config's `volumes.NAME` entry can declare `mount_path`, which mounts it automatically on *every* run with no `-v` flag needed — see [Configuration → Volumes](Configuration#volumes). If a user's `-v` references a volume that's already auto-mounted this way, both mounts coexist in the container at their respective paths.
+
 ## Exit codes
 
 | Code | Meaning |

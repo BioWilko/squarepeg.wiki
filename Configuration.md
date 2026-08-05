@@ -33,7 +33,7 @@ SQUAREPEG_CONFIG=/etc/squarepeg/site.yaml squarepeg run --config ~/my-overrides.
 | `allow_host_path_mounts` | bool | Opt in to `-v /host:/container` bind mounts (only sensible against a local cluster). |
 | `split_streams` | bool | Reserved for splitting stdout/stderr into separate streams (depends on an apiserver feature gate; not fully wired up yet). |
 | `defaults` | mapping | See [`defaults`](#the-defaults-section) below. |
-| `volumes` | mapping | Named volume sources — see [Volume forms](CLI-Reference#volume-forms). |
+| `volumes` | mapping | Named volume sources; can also declare auto-mounts via `mount_path` — see [Volumes](#volumes) below. |
 | `kubernetes` | mapping | Arbitrary Kubernetes passthrough — see [below](#the-kubernetes-and-job-passthrough-sections). |
 | `job` | mapping | Job-level passthrough (ignored in `--mode pod`) — see [below](#the-kubernetes-and-job-passthrough-sections). |
 | `profiles` | mapping | Named config overlays, selected with `--profile` — see [Profiles](#profiles). |
@@ -51,6 +51,33 @@ Applied whenever the equivalent CLI flag isn't given:
 | `image_pull_policy` | `--pull` | Kubernetes-native (`Always`/`IfNotPresent`/`Never`, already-cased) |
 | `workdir` | `-w`/`--workdir` | — |
 | `env` | `-e`/`--env` | mapping of `KEY: value`; CLI `-e` entries win over these on a key collision, but config-only keys still get included |
+
+### Volumes
+
+Each entry under `volumes.NAME` holds a Kubernetes volume source (`persistentVolumeClaim`, `emptyDir`, etc.) plus two optional squarepeg-owned fields:
+
+| Key | Type | Description |
+|---|---|---|
+| `mount_path` | string | If present, this volume is mounted at this path on **every run**, with no `-v` flag needed at all. If absent, the entry behaves as it always has — available for a user to reference with `-v NAME:/path`, not mounted otherwise. |
+| `read_only` | bool | Whether the auto-mount is read-only. Default `false`. Only meaningful alongside `mount_path`. |
+
+```yaml
+volumes:
+  refdata:                                  # only mounted if the user does -v refdata:/x
+    persistentVolumeClaim: {claimName: refdata-pvc, readOnly: true}
+  shared-tools:                             # auto-mounted at /opt/tools on EVERY run, no -v needed
+    persistentVolumeClaim: {claimName: shared-tools-pvc, readOnly: true}
+    mount_path: /opt/tools
+    read_only: true
+```
+
+A few things worth knowing:
+
+- **A volume can be both auto-mounted and separately `-v`-referenced.** If a user does `-v shared-tools:/somewhere-else` for a volume already auto-mounted above, both mounts exist side by side in the container — Kubernetes allows mounting the same volume at multiple paths, so this needs no special handling.
+- **`mount_path`/`read_only` never leak into the generated manifest** — squarepeg strips them before emitting the Kubernetes volume source, whether the volume was auto-mounted or resolved via `-v`.
+- **No CLI opt-out.** There's no `--no-auto-mount` flag; auto-mounted volumes are controlled purely by whoever owns the config layer that set `mount_path`. A user who wants different behaviour edits their own `--config` layer (which can override or remove `mount_path` for that name, since `volumes.NAME` is a normal dict that deep-merges across layers same as everything else) or selects a different `--profile`.
+- **Auto-mounts are config-driven, not CLI-driven, so they aren't "claimed"** — `kubernetes.spec` passthrough in the *same* resolved config can still override an auto-mount by name, consistent with how other config defaults (e.g. `defaults.cpus`) can be overridden by passthrough in the same config.
+- This is friendlier sugar over something you could already do by hand-writing matching `kubernetes.spec.volumes` + `containers[].volumeMounts` entries — see [below](#the-kubernetes-and-job-passthrough-sections) — the `mount_path` field just saves you from writing both halves of that yourself.
 
 ### The `kubernetes` and `job` passthrough sections
 

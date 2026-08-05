@@ -25,6 +25,8 @@ squarepeg raises a specific error type for every failure condition it detects, e
 | `${VAR}` reference to an unset environment variable | The variable name, the exact key path (e.g. `kubernetes.spec.imagePullSecrets[0].name`), the source file, and a reminder that `${VAR:-default}` exists — see [Environment Variable Interpolation](Environment-Variable-Interpolation). |
 | Malformed `${...}` syntax (`${}`, `${1BAD}`, unterminated `${VAR`) | The malformed token itself. |
 | A config value squarepeg needs as an int/bool doesn't coerce (e.g. `timeout: "soon"`) | The key name and the value it couldn't parse. |
+| `volumes.NAME.mount_path` isn't an absolute path | The volume name, the source file, and the value it got instead. |
+| `volumes.NAME.read_only` doesn't coerce to a bool | Same as the general int/bool coercion case above, scoped to that volume's key. |
 
 ## Runner errors (exit code 125)
 
@@ -60,3 +62,4 @@ Ctrl+C (or SIGTERM) during a run. See [Execution Lifecycle → Interrupt handlin
 | "Is my config producing the manifest I expect?" | `squarepeg run --dry-run ...` — renders the exact manifest without touching the cluster at all. |
 | A run seems to hang with no output | Check `stderr` — squarepeg's own progress/event messages go there, separately from container stdout. If genuinely stuck past `--timeout`, it will time out and report the last known phase. |
 | A container that reads stdin hangs after `-t` | This is the documented `tty` implying `stdin` hazard — see [Docker Compatibility → Interactive mode](Docker-Compatibility#behavioural-divergences). Real stdin forwarding isn't implemented; avoid `-t` for containers that block on input. |
+| "Why is this volume mounted — I never passed `-v`?" | A config layer declared it as an auto-mount (`volumes.NAME.mount_path`) — see [Configuration → Volumes](Configuration#volumes). `squarepeg config show` will show you exactly which `volumes.NAME` entries have a `mount_path` set, and which config file set it. |
