@@ -60,6 +60,18 @@ kubectl describe pod debug-me
 squarepeg config show
 ```
 
+## Input / output
+
+| | |
+|---|---|
+| stdout | The container's stdout, streamed live as raw bytes — no line buffering, re-encoding, or decoding, so ANSI colour and `\r` progress bars come through correctly. |
+| stderr | Interleaved into the same stream as stdout by default (`docker logs`-style splitting is opt-in via `split_streams` in config, and depends on a Kubernetes apiserver feature gate not universally enabled). |
+| stdin | `-i`/`-t` are accepted, but stdin is **never actually forwarded** — squarepeg only reads the container's log output; there's no real interactive attach. A container that blocks waiting on stdin will hang. |
+| squarepeg's own messages | Always printed to stderr, never mixed with container output — `squarepeg run alpine cat file.txt > out.txt` captures exactly the container's stdout. Suppress with `--quiet`. |
+| exit code | Mirrors the container's own exit code verbatim (including `137` for an OOM kill, with the `OOMKilled` reason additionally printed to stderr since a bare 137 is opaque). `125` means squarepeg itself failed to run the container to completion, not the container's own code. |
+
+See [Docker Compatibility](Docker-Compatibility#behavioural-divergences) for the full list of divergences from `docker run`, and [Execution Lifecycle → Stream logs](Execution-Lifecycle#5-stream-logs) for how log streaming actually works under the hood.
+
 ## Next steps
 
 - [CLI Reference](CLI-Reference) for the full flag list.
