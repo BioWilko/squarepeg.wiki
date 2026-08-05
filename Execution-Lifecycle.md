@@ -42,7 +42,23 @@ These make orphaned resources identifiable later (e.g. via `kubectl get pods -l 
 
 `kubernetes.spec`/`kubernetes.metadata` passthrough in config is always expressed as a **Pod** spec/metadata, even in Job mode — squarepeg re-homes it under `spec.template.{spec,metadata}` automatically so the same config file works in either mode without rewriting.
 
-## 3. Create and wait for start
+## 3. Connect to the cluster
+
+squarepeg resolves credentials the same way `kubectl` does, then falls back to the pod's own service account if it's running inside a cluster itself:
+
+| Order | Source | When it applies |
+|---|---|---|
+| 1 | Kubeconfig (`$KUBECONFIG`, then `~/.kube/config`, honouring `--context`) | The default — squarepeg on your laptop/CI runner talking to a remote cluster. |
+| 2 | In-cluster config (the pod's own service account token, mounted at `/var/run/secrets/kubernetes.io/serviceaccount/`) | Only tried if **no `--context` was given** and the kubeconfig load failed outright — i.e. squarepeg is itself running as a container (inside Argo/Tekton/a custom operator/etc.) and needs to spawn sibling pods/jobs using its own pod's permissions. |
+
+Two things worth knowing:
+
+- **An explicit `--context` that fails never falls back to in-cluster.** If you asked for a specific context and it's not there, that failure is surfaced directly — it's not silently masked by an in-cluster attempt you didn't ask for.
+- **Namespace resolution differs slightly in-cluster.** There's no "context" concept once running in-cluster, so the equivalent fallback is the namespace projected into the pod at `/var/run/secrets/kubernetes.io/serviceaccount/namespace`, read in the same precedence slot a kubeconfig context's namespace would otherwise occupy: explicit `-n`/`--namespace` beats it, and it beats squarepeg's own `default` fallback.
+
+squarepeg prints which one it resolved to stderr on startup (context name — or `in-cluster` — plus namespace), unless `--quiet`.
+
+## 4. Create and wait for start
 
 squarepeg creates the resource, then watches it with a bounded timeout (`--timeout`, default 300s) that covers **only startup** — image pull, scheduling, container creation.
 
@@ -57,7 +73,7 @@ If the pod is still `Pending` and something's blocking it (insufficient resource
 
 Once the container reaches `Running` (or has already terminated by the time squarepeg checks), startup is considered complete and the timeout no longer applies.
 
-## 4. Stream logs
+## 5. Stream logs
 
 Log streaming runs in a background thread, concurrently with waiting for the container to actually finish:
 
@@ -65,7 +81,7 @@ Log streaming runs in a background thread, concurrently with waiting for the con
 - **Reconnect on drop**: if the log stream disconnects mid-run (apiserver restart, proxy timeout), squarepeg reconnects automatically, with exponential backoff, up to 5 attempts. Because the Kubernetes log API only supports "give me the last N seconds" (not "give me everything after this exact timestamp"), a reconnect necessarily re-fetches a small overlapping window — squarepeg deduplicates by timestamp so you don't see repeated lines.
 - **squarepeg's own messages never mix with container output**: everything the container writes goes to *your* stdout; every status/warning/diagnostic message from squarepeg itself goes to *stderr*. This means `squarepeg run alpine cat bigfile.txt > out.txt` captures exactly the container's output, nothing else.
 
-## 5. Wait for completion, extract the exit code
+## 6. Wait for completion, extract the exit code
 
 Once the container reaches `Succeeded`/`Failed`, squarepeg reads its final container status and extracts `terminated.exitCode` (matched by container **name**, not by list position — relevant if passthrough config adds sidecar containers).
 
@@ -75,7 +91,7 @@ Once the container reaches `Succeeded`/`Failed`, squarepeg reads its final conta
 | Container was OOM-killed | `137`, with the `OOMKilled` reason additionally printed to `stderr` |
 | Container never actually terminated (evicted, pod deleted out from under squarepeg, etc.) | `125` — "the runner itself failed", matching `docker run`'s own convention (as opposed to a code the container chose) |
 
-## 6. Clean up
+## 7. Clean up
 
 | Situation | Behaviour |
 |---|---|

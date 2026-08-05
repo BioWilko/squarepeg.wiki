@@ -34,16 +34,19 @@ These mean squarepeg itself couldn't get the container to a known-good completed
 
 | Situation | What happens |
 |---|---|
-| No kubeconfig found (`$KUBECONFIG` and `~/.kube/config` both fail) | Names the paths that were searched. |
-| Unknown `--context NAME` | Names the context that wasn't found in your kubeconfig. |
+| No kubeconfig found, and not running in-cluster either | Both failures are named in the message — the kubeconfig error and the in-cluster attempt's error — since squarepeg tries in-cluster config as a fallback when no `--context` was given (see [Execution Lifecycle → Connect to the cluster](Execution-Lifecycle#3-connect-to-the-cluster)). |
+| Unknown `--context NAME` | Names the context that wasn't found in your kubeconfig. This does **not** fall back to in-cluster config — an explicit `--context` failure is always surfaced directly. |
 | Image pull failure (`ImagePullBackOff`, `ErrImagePull`, `InvalidImageName`, ...) | **Fails fast** — doesn't wait out the full `--timeout`. Names the specific reason and message from the container's waiting state. |
 | Container never starts within `--timeout` | Reports the last known phase, plus any relevant Kubernetes events (scheduling failures, unbound volumes, etc.), then cleans up (unless `--keep`). |
 | Container terminates but its exit code can't be read (evicted, deleted mid-run) | Falls back to `125`, matching `docker run`'s own convention for "the runner failed" rather than fabricating a container exit code. |
 
 ### Kubernetes API errors (also exit 125, via `ApiError`)
 
+squarepeg always tries to surface the apiserver's own `Status.message` (from the response body) rather than just the bare HTTP reason phrase — so instead of a bare `Bad Request`, you should see the specific field the apiserver rejected, e.g. `Pod "x" is invalid: spec.nodeSelector: Invalid value: ...`. This is the single most useful thing in the error, since it usually names the exact malformed field.
+
 | HTTP status | Hint squarepeg adds |
 |---|---|
+| 400 | "the apiserver rejected the manifest as malformed; run with `--dry-run` to inspect it" — commonly a field with the wrong *shape* in `kubernetes`/`job` passthrough config (e.g. `nodeSelector` written as a bare `key=value` string instead of a mapping, or `annotations` written as a list instead of a mapping) |
 | 401 | "authentication failed; try `kubectl get pods` to check your credentials" |
 | 403 | "permission denied; check with `kubectl auth can-i create pods`" |
 | 404 | "not found; check the namespace exists" |

@@ -12,7 +12,7 @@ This installs the `squarepeg` console script plus its runtime dependencies: `cli
 
 ## Prerequisites
 
-- A working `kubectl`-style kubeconfig — squarepeg uses the exact same resolution kubectl does (`$KUBECONFIG`, then `~/.kube/config`, current context). If `kubectl get pods` works, squarepeg will too.
+- A working `kubectl`-style kubeconfig — squarepeg uses the exact same resolution kubectl does (`$KUBECONFIG`, then `~/.kube/config`, current context). If `kubectl get pods` works, squarepeg will too. (Running squarepeg itself as a container, with no kubeconfig at all? It falls back to the pod's own service account — see [Execution Lifecycle → Connect to the cluster](Execution-Lifecycle#3-connect-to-the-cluster).)
 - Permission in your target namespace to create/watch/delete Pods (and Jobs, if you use `--mode job`).
 
 ## Your first run

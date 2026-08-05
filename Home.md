@@ -31,7 +31,7 @@ Running a one-off container as a Kubernetes workload normally means writing a Po
 |---|---|
 | Modes | Pod (default) or Job (`--mode job`) |
 | Config | Layered YAML, Nextflow-style: defaults → `~/.config/squarepeg/config.yaml` → `$SQUAREPEG_CONFIG` → `--config` (repeatable) → CLI flags |
-| Cluster access | Standard kubeconfig resolution (`$KUBECONFIG`, `~/.kube/config`, current context) |
+| Cluster access | Standard kubeconfig resolution (`$KUBECONFIG`, `~/.kube/config`, current context), falling back to in-cluster service account config if squarepeg is itself running as a pod |
 | Cleanup | Deletes the Pod/Job after it finishes, by default (`--keep` to retain) |
 | Output | Container `stdout`/`stderr` streamed live to your terminal; squarepeg's own messages go to `stderr` only |
 | Exit code | Mirrors the container's exit code (or 125 if squarepeg itself couldn't determine it, matching `docker run`'s own convention) |

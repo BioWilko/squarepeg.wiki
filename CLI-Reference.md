@@ -47,8 +47,8 @@ Explicit `--request-*`/`--limit-*` flags override the `--cpus`/`--memory` shorth
 | Flag | Description |
 |---|---|
 | `--mode pod\|job` | Create a Pod (default) or a Job. See [Execution Lifecycle](Execution-Lifecycle#pod-vs-job) for the difference. |
-| `-n`, `--namespace NAME` | Target namespace. Falls back to config, then the kubeconfig context's namespace, then `default`. |
-| `--context NAME` | kubeconfig context to use, instead of the current one. |
+| `-n`, `--namespace NAME` | Target namespace. Falls back to config, then the kubeconfig context's namespace (or the in-cluster service account's namespace — see [Execution Lifecycle → Connect to the cluster](Execution-Lifecycle#3-connect-to-the-cluster)), then `default`. |
+| `--context NAME` | kubeconfig context to use, instead of the current one. If this fails to load, squarepeg does **not** fall back to in-cluster config — see [Execution Lifecycle → Connect to the cluster](Execution-Lifecycle#3-connect-to-the-cluster). |
 | `--timeout SECONDS` | How long to wait for the container to *start* (image pull, scheduling, container creation) before giving up. Default 300. Once the container is running, log streaming and the wait for completion are unbounded — this timeout only bounds startup. |
 
 ### Lifecycle
