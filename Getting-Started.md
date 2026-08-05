@@ -3,12 +3,12 @@
 ## Install
 
 ```bash
-pip install -e ".[dev]"
+pip install squarepeg
 ```
 
-(squarepeg isn't published to PyPI yet — install from a checkout of the repo.)
-
 This installs the `squarepeg` console script plus its runtime dependencies: `click`, `kubernetes` (the official Python client), and `PyYAML`.
+
+Working on squarepeg itself instead of just using it? See [Development](Development) for an editable install from a checkout of the repo.
 
 ## Prerequisites
 

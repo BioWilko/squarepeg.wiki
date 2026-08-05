@@ -42,6 +42,8 @@ These mean squarepeg itself couldn't get the container to a known-good completed
 
 ### Kubernetes API errors (also exit 125, via `ApiError`)
 
+These same statuses, hints, and exit code also arise from `--dry-run-server` — it makes a real authenticated apiserver call (just one that persists nothing), so a rejection there is identical to a rejection on a real run, minus anything to clean up afterwards.
+
 squarepeg always tries to surface the apiserver's own `Status.message` (from the response body) rather than just the bare HTTP reason phrase — so instead of a bare `Bad Request`, you should see the specific field the apiserver rejected, e.g. `Pod "x" is invalid: spec.nodeSelector: Invalid value: ...`. This is the single most useful thing in the error, since it usually names the exact malformed field.
 
 | HTTP status | Hint squarepeg adds |
@@ -96,6 +98,7 @@ If you want to keep a pod like this around for inspection, pass `--keep` on the 
 |---|---|
 | "Why is my namespace/resource-size/whatever what it is?" | `squarepeg config show` — prints every config file that was loaded, in merge order, plus the fully resolved (post-interpolation) result. |
 | "Is my config producing the manifest I expect?" | `squarepeg run --dry-run ...` — renders the exact manifest without touching the cluster at all. |
+| "Will the cluster actually accept it?" | `squarepeg run --dry-run-server ...` — the same manifest, but validated by the real apiserver (RBAC, ResourceQuota, admission webhooks) and discarded without being persisted. The natural next step once `--dry-run` shows the manifest looks right on the client side — see [Execution Lifecycle → Dry run](Execution-Lifecycle#dry-run). |
 | A run seems to hang with no output | Check `stderr` — squarepeg's own progress/event messages go there, separately from container stdout. If genuinely stuck past `--timeout`, it will time out and report the last known phase. |
 | A container that reads stdin hangs after `-t` | This is the documented `tty` implying `stdin` hazard — see [Docker Compatibility → Interactive mode](Docker-Compatibility#behavioural-divergences). Real stdin forwarding isn't implemented; avoid `-t` for containers that block on input. |
 | "Why is this volume mounted — I never passed `-v`?" | A config layer declared it as an auto-mount (`volumes.NAME.mount_path`) — see [Configuration → Volumes](Configuration#volumes). `squarepeg config show` will show you exactly which `volumes.NAME` entries have a `mount_path` set, and which config file set it. |

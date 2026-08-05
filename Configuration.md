@@ -1,18 +1,18 @@
 # Configuration
 
-squarepeg reads config from a **layered set of YAML files**, resolved Nextflow-style: several sources are located, loaded, and deep-merged together before any CLI flag is applied — rather than there being just one config file.
+squarepeg reads config from a **layered set of YAML files**, resolved preferentially: several sources are located, loaded, and deep-merged together before any CLI flag is applied — rather than there being just one config file.
 
 ## Resolution order
 
 Lowest precedence to highest — each layer can override just the keys it cares about, without having to restate everything from the layers below it:
 
-| Order | Source | Notes |
-|---|---|---|
-| 1 | Built-in defaults | Not a file — hardcoded fallbacks (`mode: pod`, `timeout: 300`, `cleanup: true`, `orphan_sweep: true`, `orphan_sweep_min_age: 300`, etc.) |
-| 2 | `~/.config/squarepeg/config.yaml` | The single default location. Silently skipped if it doesn't exist. Skip it entirely with `--no-default-config`. |
-| 3 | `$SQUAREPEG_CONFIG` | A **colon-separated list** of paths (same convention as `$PATH`/`$KUBECONFIG`), loaded left-to-right. A listed-but-missing file is an error (unlike the default location). |
-| 4 | `--config PATH` | Repeatable CLI flag, loaded in the order given, left-to-right. |
-| 5 | Individual CLI flags | `-e`, `--cpus`, `-n`, etc. — always win over everything above. |
+| Order | Source                            | Notes                                                                                                                                                                      |
+| ----- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | Built-in defaults                 | Not a file — hardcoded fallbacks (`mode: pod`, `timeout: 300`, `cleanup: true`, `orphan_sweep: true`, `orphan_sweep_min_age: 300`, etc.)                                   |
+| 2     | `~/.config/squarepeg/config.yaml` | The single default location. Silently skipped if it doesn't exist. Skip it entirely with `--no-default-config`.                                                            |
+| 3     | `$SQUAREPEG_CONFIG`               | A **colon-separated list** of paths (same convention as `$PATH`/`$KUBECONFIG`), loaded left-to-right. A listed-but-missing file is an error (unlike the default location). |
+| 4     | `--config PATH`                   | Repeatable CLI flag, loaded in the order given, left-to-right.                                                                                                             |
+| 5     | Individual CLI flags              | `-e`, `--cpus`, `-n`, etc. — always win over everything above.                                                                                                             |
 
 Every layer (2–4) is **deep-merged key by key**, not replaced wholesale — a later file overriding just `mode: job` doesn't wipe out a namespace or tolerations set by an earlier one. See [How merging works](#how-merging-works) below for the exact algorithm.
 
@@ -23,22 +23,22 @@ SQUAREPEG_CONFIG=/etc/squarepeg/site.yaml squarepeg run --config ~/my-overrides.
 
 ## Top-level schema
 
-| Key | Type | Description |
-|---|---|---|
-| `namespace` | string | Target namespace. |
-| `mode` | `pod` \| `job` | Default execution mode. |
-| `cleanup` | bool | `false` behaves as if `--keep` were always passed. |
-| `timeout` | int | Seconds to wait for the container to *start* (see [Execution Lifecycle](Execution-Lifecycle)). |
-| `quiet` | bool | Suppress squarepeg's own status messages. |
-| `allow_host_path_mounts` | bool | Opt in to `-v /host:/container` bind mounts (only sensible against a local cluster). |
-| `split_streams` | bool | Reserved for splitting stdout/stderr into separate streams (depends on an apiserver feature gate; not fully wired up yet). |
-| `orphan_sweep` | bool | Delete *your own* leftover squarepeg pods/jobs in the namespace as part of each run's cleanup — both finished-but-undeleted and never-started-and-stuck. `false` disables it. Requires `list` on pods/jobs (broader than the `create`/`delete`/`get` squarepeg otherwise needs) — see [Execution Lifecycle → Clean up](Execution-Lifecycle#7-clean-up). |
-| `orphan_sweep_min_age` | int (seconds) | Default `300`. How long a resource must have been finished — or, for a never-started pod, how long it must have existed — before it's eligible for the sweep. |
-| `defaults` | mapping | See [`defaults`](#the-defaults-section) below. |
-| `volumes` | mapping | Named volume sources; can also declare auto-mounts via `mount_path` — see [Volumes](#volumes) below. |
-| `kubernetes` | mapping | Arbitrary Kubernetes passthrough — see [below](#the-kubernetes-and-job-passthrough-sections). |
-| `job` | mapping | Job-level passthrough (ignored in `--mode pod`) — see [below](#the-kubernetes-and-job-passthrough-sections). |
-| `profiles` | mapping | Named config overlays, selected with `--profile` — see [Profiles](#profiles). |
+| Key                      | Type           | Description                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `namespace`              | string         | Target namespace.                                                                                                                                                                                                                                                                                                                                       |
+| `mode`                   | `pod` \| `job` | Default execution mode.                                                                                                                                                                                                                                                                                                                                 |
+| `cleanup`                | bool           | `false` behaves as if `--keep` were always passed.                                                                                                                                                                                                                                                                                                      |
+| `timeout`                | int            | Seconds to wait for the container to *start* (see [Execution Lifecycle](Execution-Lifecycle)).                                                                                                                                                                                                                                                          |
+| `quiet`                  | bool           | Suppress squarepeg's own status messages.                                                                                                                                                                                                                                                                                                               |
+| `allow_host_path_mounts` | bool           | Opt in to `-v /host:/container` bind mounts (only sensible against a local cluster).                                                                                                                                                                                                                                                                    |
+| `split_streams`          | bool           | Reserved for splitting stdout/stderr into separate streams (depends on an apiserver feature gate; not fully wired up yet).                                                                                                                                                                                                                              |
+| `orphan_sweep`           | bool           | Delete *your own* leftover squarepeg pods/jobs in the namespace as part of each run's cleanup — both finished-but-undeleted and never-started-and-stuck. `false` disables it. Requires `list` on pods/jobs (broader than the `create`/`delete`/`get` squarepeg otherwise needs) — see [Execution Lifecycle → Clean up](Execution-Lifecycle#7-clean-up). |
+| `orphan_sweep_min_age`   | int (seconds)  | Default `300`. How long a resource must have been finished — or, for a never-started pod, how long it must have existed — before it's eligible for the sweep.                                                                                                                                                                                           |
+| `defaults`               | mapping        | See [`defaults`](#the-defaults-section) below.                                                                                                                                                                                                                                                                                                          |
+| `volumes`                | mapping        | Named volume sources; can also declare auto-mounts via `mount_path` — see [Volumes](#volumes) below.                                                                                                                                                                                                                                                    |
+| `kubernetes`             | mapping        | Arbitrary Kubernetes passthrough — see [below](#the-kubernetes-and-job-passthrough-sections).                                                                                                                                                                                                                                                           |
+| `job`                    | mapping        | Job-level passthrough (ignored in `--mode pod`) — see [below](#the-kubernetes-and-job-passthrough-sections).                                                                                                                                                                                                                                            |
+| `profiles`               | mapping        | Named config overlays, selected with `--profile` — see [Profiles](#profiles).                                                                                                                                                                                                                                                                           |
 
 **Unknown top-level keys are a hard error**, naming the offending file — this is deliberate typo protection (a silently-ignored `namesapce:` would be a bad day). The `kubernetes` and `job` sections are the exception: they're deliberately free-form and **not validated by squarepeg at all** — the Kubernetes apiserver validates them, and `--dry-run` lets you inspect the result before it gets there.
 
@@ -46,22 +46,22 @@ SQUAREPEG_CONFIG=/etc/squarepeg/site.yaml squarepeg run --config ~/my-overrides.
 
 Applied whenever the equivalent CLI flag isn't given:
 
-| Key | Maps to | Units |
-|---|---|---|
-| `cpus` | `--cpus` | docker-style (e.g. `"1"`, `"0.5"`) |
-| `memory` | `--memory` | docker-style (e.g. `2g`) |
-| `image_pull_policy` | `--pull` | Kubernetes-native (`Always`/`IfNotPresent`/`Never`, already-cased) |
-| `workdir` | `-w`/`--workdir` | — |
-| `env` | `-e`/`--env` | mapping of `KEY: value`; CLI `-e` entries win over these on a key collision, but config-only keys still get included |
+| Key                 | Maps to          | Units                                                                                                                |
+| ------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `cpus`              | `--cpus`         | docker-style (e.g. `"1"`, `"0.5"`)                                                                                   |
+| `memory`            | `--memory`       | docker-style (e.g. `2g`)                                                                                             |
+| `image_pull_policy` | `--pull`         | Kubernetes-native (`Always`/`IfNotPresent`/`Never`, already-cased)                                                   |
+| `workdir`           | `-w`/`--workdir` | —                                                                                                                    |
+| `env`               | `-e`/`--env`     | mapping of `KEY: value`; CLI `-e` entries win over these on a key collision, but config-only keys still get included |
 
 ### Volumes
 
 Each entry under `volumes.NAME` holds a Kubernetes volume source (`persistentVolumeClaim`, `emptyDir`, etc.) plus two optional squarepeg-owned fields:
 
-| Key | Type | Description |
-|---|---|---|
+| Key          | Type   | Description                                                                                                                                                                                                                       |
+| ------------ | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `mount_path` | string | If present, this volume is mounted at this path on **every run**, with no `-v` flag needed at all. If absent, the entry behaves as it always has — available for a user to reference with `-v NAME:/path`, not mounted otherwise. |
-| `read_only` | bool | Whether the auto-mount is read-only. Default `false`. Only meaningful alongside `mount_path`. |
+| `read_only`  | bool   | Whether the auto-mount is read-only. Default `false`. Only meaningful alongside `mount_path`.                                                                                                                                     |
 
 ```yaml
 volumes:

@@ -132,6 +132,10 @@ Exit code on interrupt is always `130` (`128 + SIGINT`), the standard shell conv
 
 ## Dry run
 
+Two flavours, both stopping short of creating anything real, but differing in what they check and what they print.
+
+### Client-side (`--dry-run`)
+
 ```bash
 squarepeg run --dry-run --cpus 0.5 -m 512m alpine echo hi
 ```
@@ -139,3 +143,26 @@ squarepeg run --dry-run --cpus 0.5 -m 512m alpine echo hi
 Renders the **fully-merged** manifest (CLI flags + all config layers + passthrough, all applied) as YAML to stdout, and exits `0` — without creating anything and without requiring a reachable cluster at all. The only thing that needs to succeed is local kubeconfig parsing for namespace resolution, and even that degrades gracefully if it fails.
 
 This is the fastest way to check "did my config actually produce what I expected" before committing to a real run against the cluster.
+
+### Server-side (`--dry-run-server`)
+
+```bash
+squarepeg run --dry-run-server --cpus 0.5 -m 512m alpine echo hi
+```
+
+Builds the **exact same manifest** `--dry-run` would print, but instead of just rendering it locally, submits it to the apiserver as a **server-side dry run** (`dryRun=All`) — the same [connect-to-the-cluster step](#3-connect-to-the-cluster) a real run goes through, including the kubeconfig/in-cluster fallback, honouring `--context`/`-n`, and printing the "using context X, namespace Y" banner to stderr (suppressed by `--quiet`).
+
+The apiserver runs its full validation, defaulting, and admission/mutating webhook pipeline against the manifest, then discards it without persisting anything. squarepeg prints **the apiserver's response object** (not the client-rendered manifest) as YAML to stdout — this is the whole point of the flag: you see fields the apiserver itself added or changed (a resolved `metadata.namespace`, `spec.dnsPolicy`, a webhook-injected sidecar or label, etc.) that plain `--dry-run` can never show you, since it never leaves your machine.
+
+Because nothing is actually created, none of the steps below this one run: no watch for startup, no log stream, no wait for completion, no exit-code extraction, no cleanup, and no orphan sweep. There's also nothing to interrupt cleanly, so no two-stage Ctrl-C handler is installed — a Ctrl-C here behaves like an ordinary Python `KeyboardInterrupt`.
+
+| | `--dry-run` | `--dry-run-server` |
+|---|---|---|
+| Requires a cluster connection | No | Yes |
+| What's printed | The client-rendered manifest | The apiserver's response object |
+| Validation performed | None — squarepeg's own manifest construction only | Full apiserver validation, RBAC, ResourceQuota, admission/mutating webhooks |
+| Exit code on rejection | N/A (never contacts a cluster) | `125`, same hints as a real create failure |
+
+The two flags are mutually exclusive — pass one or the other, not both.
+
+`--dry-run-server` is the way to catch a ResourceQuota rejection, an RBAC denial, or an admission-webhook rejection *before* committing to a real run, once `--dry-run` has already confirmed the manifest looks right on the client side.
