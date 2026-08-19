@@ -45,11 +45,11 @@ Substitution always produces a Python **string** — it never tries to guess tha
 
 **This coercion does *not* extend into the `kubernetes`/`job` passthrough sections.** An integer or boolean field there — `job.spec.backoffLimit`, a container's `readOnly` — must stay literal YAML (`backoffLimit: 3`), not an interpolated string (`backoffLimit: "${N}"`), or the apiserver will reject the manifest. `--dry-run` shows you the quoted value immediately if this happens, so the failure is cheap to diagnose.
 
-## `config show` and secrets
+## `config` and secrets
 
-Both `squarepeg config show` and `--dry-run` print **resolved** (post-interpolation) values — that's the entire point, showing you what will actually be used. This means:
+Both `squarepeg config` (aka `squarepeg config show`) and `--dry-run` print **resolved** (post-interpolation) values — that's the entire point, showing you what will actually be used. This means:
 
-> **If a config value resolves from a secret-bearing environment variable, it will appear in that output.** Treat `config show`/`--dry-run` output the same way you'd treat a shell history containing secrets — don't paste it into a bug report or a shared terminal recording without checking first.
+> **If a config value resolves from a secret-bearing environment variable, it will appear in that output.** Treat `config`/`--dry-run` output the same way you'd treat a shell history containing secrets — don't paste it into a bug report or a shared terminal recording without checking first.
 
 squarepeg does not redact anything, and there's no plan to guess which env vars are "sensitive" by name pattern — that would give false confidence while missing the ones that matter. For real secrets, the better mechanism is to reference a Kubernetes Secret directly from `kubernetes.spec` (e.g. via `envFrom`/`secretKeyRef`), which never passes through squarepeg's own process at all.
 

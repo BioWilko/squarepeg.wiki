@@ -17,7 +17,7 @@ Running a one-off container as a Kubernetes workload normally means writing a Po
 | Page | What's in it |
 |---|---|
 | [Getting Started](Getting-Started) | Install, first run, the two things every new user needs |
-| [CLI Reference](CLI-Reference) | Every flag on `squarepeg run` and `squarepeg config show`, tables |
+| [CLI Reference](CLI-Reference) | Every flag on `squarepeg run` and `squarepeg config`, tables |
 | [Configuration](Configuration) | The layered config file system: locations, precedence, schema, profiles |
 | [Environment Variable Interpolation](Environment-Variable-Interpolation) | `${VAR}` / `${VAR:-default}` references inside config YAML |
 | [Docker Compatibility](Docker-Compatibility) | What subset of `docker run` is supported, what's rejected and why |

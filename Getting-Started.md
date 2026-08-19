@@ -57,7 +57,7 @@ kubectl describe pod debug-me
 **See your fully resolved config** (useful once you have config files layered):
 
 ```bash
-squarepeg config show
+squarepeg config
 ```
 
 ## Input / output
@@ -67,7 +67,7 @@ squarepeg config show
 | stdout | The container's stdout, streamed live as raw bytes — no line buffering, re-encoding, or decoding, so ANSI colour and `\r` progress bars come through correctly. |
 | stderr | Interleaved into the same stream as stdout by default (`docker logs`-style splitting is opt-in via `split_streams` in config, and depends on a Kubernetes apiserver feature gate not universally enabled). |
 | stdin | `-i`/`-t` are accepted, but stdin is **never actually forwarded** — squarepeg only reads the container's log output; there's no real interactive attach. A container that blocks waiting on stdin will hang. |
-| squarepeg's own messages | Always printed to stderr, never mixed with container output — `squarepeg run alpine cat file.txt > out.txt` captures exactly the container's stdout. Suppress with `--quiet`. |
+| squarepeg's own messages | Always printed to stderr, never mixed with container output — `squarepeg run alpine cat file.txt > out.txt` captures exactly the container's stdout. Suppress with `--quiet`. Coloured, and animated with a spinner on a real terminal for stages that can take a while (image pull, waiting for the container to start/finish, cleanup, orphan sweep) — see [CLI Reference → Colour and progress output](CLI-Reference#colour-and-progress-output). Colour and animation are both automatically off when stderr isn't a terminal (e.g. under `capsys`/CI, or piped to a file), and both are fully suppressed by `--quiet`. |
 | exit code | Mirrors the container's own exit code verbatim (including `137` for an OOM kill, with the `OOMKilled` reason additionally printed to stderr since a bare 137 is opaque). `125` means squarepeg itself failed to run the container to completion, not the container's own code. |
 
 See [Docker Compatibility](Docker-Compatibility#behavioural-divergences) for the full list of divergences from `docker run`, and [Execution Lifecycle → Stream logs](Execution-Lifecycle#5-stream-logs) for how log streaming actually works under the hood.

@@ -96,9 +96,10 @@ If you want to keep a pod like this around for inspection, pass `--keep` on the 
 
 | Symptom | Try |
 |---|---|
-| "Why is my namespace/resource-size/whatever what it is?" | `squarepeg config show` — prints every config file that was loaded, in merge order, plus the fully resolved (post-interpolation) result. |
+| "Why is my namespace/resource-size/whatever what it is?" | `squarepeg config` — prints every config file that was loaded, in merge order, plus the fully resolved (post-interpolation) result. (`squarepeg config show` is the same thing — `show` is an optional alias.) |
 | "Is my config producing the manifest I expect?" | `squarepeg run --dry-run ...` — renders the exact manifest without touching the cluster at all. |
 | "Will the cluster actually accept it?" | `squarepeg run --dry-run-server ...` — the same manifest, but validated by the real apiserver (RBAC, ResourceQuota, admission webhooks) and discarded without being persisted. The natural next step once `--dry-run` shows the manifest looks right on the client side — see [Execution Lifecycle → Dry run](Execution-Lifecycle#dry-run). |
 | A run seems to hang with no output | Check `stderr` — squarepeg's own progress/event messages go there, separately from container stdout. If genuinely stuck past `--timeout`, it will time out and report the last known phase. |
 | A container that reads stdin hangs after `-t` | This is the documented `tty` implying `stdin` hazard — see [Docker Compatibility → Interactive mode](Docker-Compatibility#behavioural-divergences). Real stdin forwarding isn't implemented; avoid `-t` for containers that block on input. |
-| "Why is this volume mounted — I never passed `-v`?" | A config layer declared it as an auto-mount (`volumes.NAME.mount_path`) — see [Configuration → Volumes](Configuration#volumes). `squarepeg config show` will show you exactly which `volumes.NAME` entries have a `mount_path` set, and which config file set it. |
+| "Why is this volume mounted — I never passed `-v`?" | A config layer declared it as an auto-mount (`volumes.NAME.mount_path`) — see [Configuration → Volumes](Configuration#volumes). `squarepeg config` will show you exactly which `volumes.NAME` entries have a `mount_path` set, and which config file set it. |
+| Spinner/colour output looks garbled | Only happens if you've merged `stderr` into `stdout` (`2>&1`) while a spinner is animating — pass `--no-color` for clean plain output in that case. See [CLI Reference → Colour and progress output](CLI-Reference#colour-and-progress-output). |

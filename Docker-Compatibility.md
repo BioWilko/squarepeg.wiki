@@ -49,6 +49,21 @@ These flags/behaviours *are* supported, but work differently from plain `docker 
 
 Getting this backwards would silently break every image with an entrypoint wrapper script — which is most non-trivial containers — so `--entrypoint` exists specifically to give you a way to express Kubernetes `command`.
 
+## Shell pipes, redirects, and other shell syntax
+
+`COMMAND` is passed to the container as literal argv tokens (Kubernetes `args`/`command`), never through a shell — identical to `docker run`'s own exec-form default. This means `|`, `>`, `&&`, `;`, and similar shell operators have **no special meaning to the container** by themselves:
+
+```bash
+squarepeg run alpine cat foo | grep bar        # grep runs on YOUR machine, against squarepeg's own stdout --
+                                                 # cat foo runs in the container completely unfiltered
+```
+
+To use a pipe or redirect *inside* the container, invoke a shell explicitly and quote the whole thing so your local shell doesn't interpret it first:
+
+```bash
+squarepeg run alpine sh -c "cat foo | grep bar > out.txt"
+```
+
 ## Memory units
 
 | docker syntax | Meaning | k8s quantity squarepeg produces |

@@ -2,7 +2,7 @@
 
 ```
 squarepeg run [OPTIONS] IMAGE [COMMAND...]
-squarepeg config show [OPTIONS]
+squarepeg config [OPTIONS]
 squarepeg --version
 ```
 
@@ -59,6 +59,7 @@ Explicit `--request-*`/`--limit-*` flags override the `--cpus`/`--memory` shorth
 | `--dry-run` | Print the fully-resolved manifest as YAML and exit, without creating anything or requiring a reachable cluster at all. |
 | `--dry-run-server` | Submits the manifest to the apiserver as a **server-side dry run** (`dryRun=All`): fully validated, defaulted, and run through admission/mutating webhooks, then discarded without ever being persisted. Prints **the apiserver's own response object** as YAML — so you see server-applied defaults and webhook mutations, not just what squarepeg rendered. Unlike `--dry-run`, this **requires a working cluster connection** (kubeconfig or in-cluster) and honours `--context`/`-n`. Exits `0` on acceptance; on rejection it fails exactly like a real create would — exit `125` with the same [API error hints](Troubleshooting#kubernetes-api-errors-also-exit-125-via-apierror). Mutually exclusive with `--dry-run`. |
 | `--quiet` | Suppress squarepeg's own status/progress messages (still prints container output). |
+| `--no-color` | Disable colour and progress animation in squarepeg's own `stderr` output. See [Colour and progress output](#colour-and-progress-output) below. |
 
 There is intentionally **no flag** to disable the orphan sweep — it's controlled by the `orphan_sweep`/`orphan_sweep_min_age` config keys instead (see [Configuration](Configuration)), since the reasons to disable it are cluster/policy-level, not per-invocation.
 
@@ -70,10 +71,10 @@ There is intentionally **no flag** to disable the orphan sweep — it's controll
 | `--no-default-config` | Skip `~/.config/squarepeg/config.yaml` even if it exists — useful for a hermetic, reproducible resolution (e.g. in CI or when debugging). |
 | `--profile NAME` | Select a named profile from the merged config, deep-merged over everything else. |
 
-## `squarepeg config show`
+## `squarepeg config`
 
 ```
-squarepeg config show [--config PATH]... [--no-default-config] [--profile NAME]
+squarepeg config [--config PATH]... [--no-default-config] [--profile NAME]
 ```
 
 Prints:
@@ -81,6 +82,22 @@ Prints:
 - to **stdout**: the fully merged, resolved config as YAML — including [`${VAR}` interpolation](Environment-Variable-Interpolation) already applied.
 
 Use this to debug "why is my namespace/resource/whatever what it is" once you have more than one config layer in play.
+
+`squarepeg config show` is a supported alias for the exact same thing — `show` is optional, and both forms keep working indefinitely.
+
+## Colour and progress output
+
+squarepeg's own status/progress output (banners, stage-transition lines, spinners, warnings — everything going through `[squarepeg] ...`) is coloured and, on a real terminal, animated with a spinner for stages that can take a noticeable while (image pull, waiting for a container to start, waiting for it to finish, deleting, sweeping orphans). All of it is written to **stderr only** — it never touches `stdout`, so a redirected `squarepeg run ... > out.txt` captures exactly the container's own output, and `--dry-run`/`--dry-run-server`'s YAML is never colourised or decorated regardless of any of the settings below.
+
+| Mechanism | Effect |
+|---|---|
+| Not a terminal (piped/redirected `stderr`) | Colour and animation are both off automatically; status lines print once, plainly, including any "this can take a while" hint upfront. |
+| `--quiet` | Suppresses all of squarepeg's own output, colour and animation included. |
+| `--no-color` | Forces colour and animation off, even on a real terminal. |
+| `$NO_COLOR` (any non-empty value) | Same as `--no-color`, the [community convention](https://no-color.org/). |
+| `$FORCE_COLOR` (any non-empty value) | Forces colour on even when `stderr` isn't a terminal (animation still requires a real terminal). |
+
+If you redirect `stderr` into the same stream as `stdout` (`2>&1`), pass `--no-color` — a spinner's `\r` redraws can otherwise land oddly next to partial container output on the merged stream.
 
 ## Volume forms
 
