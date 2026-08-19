@@ -87,7 +87,19 @@ Use this to debug "why is my namespace/resource/whatever what it is" once you ha
 
 ## Colour and progress output
 
-squarepeg's own status/progress output (banners, stage-transition lines, spinners, warnings — everything going through `[squarepeg] ...`) is coloured and, on a real terminal, animated with a spinner for stages that can take a noticeable while (image pull, waiting for a container to start, waiting for it to finish, deleting, sweeping orphans). All of it is written to **stderr only** — it never touches `stdout`, so a redirected `squarepeg run ... > out.txt` captures exactly the container's own output, and `--dry-run`/`--dry-run-server`'s YAML is never colourised or decorated regardless of any of the settings below.
+squarepeg's own status/progress output (banners, stage-transition lines, spinners, warnings — everything going through `[squarepeg:<run-id>] ...`) is coloured and, on a real terminal, animated with a spinner for stages that can take a noticeable while (image pull, waiting for a container to start, waiting for it to finish, deleting, sweeping orphans). All of it is written to **stderr only** — it never touches `stdout`, so a redirected `squarepeg run ... > out.txt` captures exactly the container's own output, and `--dry-run`/`--dry-run-server`'s YAML is never colourised or decorated regardless of any of the settings below.
+
+### The run-id tag
+
+Every status line from a real run is prefixed `[squarepeg:1a2b3c4d] `, where `1a2b3c4d` is that invocation's run id — a fresh 8-hex-character value generated per `squarepeg run`. The prefix is a fixed width, so when several invocations are running in parallel (background shell jobs, GNU `parallel`, a CI matrix) and their `stderr` interleaves in one terminal or one aggregated log, every line is attributable to the invocation that produced it, and `grep 'squarepeg:1a2b3c4d'` isolates one run's output.
+
+The tag is the *same value* as the `squarepeg.io/run-id` label on the Pod/Job that run created, so it doubles as a selector:
+
+```
+kubectl get pods -l squarepeg.io/run-id=1a2b3c4d
+```
+
+`squarepeg config` has no run associated with it and prints the plain `[squarepeg] ` prefix. `--dry-run-server` is tagged (it contacts the cluster, and the manifest it validates carries that run id); `--dry-run` prints only the manifest to `stdout` and no status lines at all. See [Execution Lifecycle → Labels](Execution-Lifecycle#labels).
 
 | Mechanism | Effect |
 |---|---|

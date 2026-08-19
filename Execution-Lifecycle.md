@@ -26,11 +26,11 @@ Every Pod/Job squarepeg creates carries:
 | Label | Value |
 |---|---|
 | `app.kubernetes.io/managed-by` | `squarepeg` |
-| `squarepeg.io/run-id` | A random UUID, unique per invocation |
+| `squarepeg.io/run-id` | A random 8-hex-character token, unique per invocation. Printed in every status line's prefix as `[squarepeg:<run-id>] `, so you can go straight from a line in your terminal to `kubectl get pods -l squarepeg.io/run-id=<value>` without reading the manifest — see [CLI Reference → The run-id tag](CLI-Reference#the-run-id-tag). |
 | `squarepeg.io/created-by` | Your local username (sanitized to a valid label value) |
 | `squarepeg.io/keep` | Present (`"true"`) only when the resource was created with `--keep` or `cleanup: false`. Absent otherwise. |
 
-These do more than make orphaned resources identifiable later (e.g. via `kubectl get pods -l app.kubernetes.io/managed-by=squarepeg`) — squarepeg *acts* on them: every run's cleanup step also sweeps other orphaned resources matching your own `created-by`, and `squarepeg.io/keep` is what exempts a deliberately-kept resource from that sweep. See [Clean up](#7-clean-up) below.
+These do more than make orphaned resources identifiable later (e.g. via `kubectl get pods -l app.kubernetes.io/managed-by=squarepeg`) — squarepeg *acts* on them: every run's cleanup step also sweeps other orphaned resources matching your own `created-by`, and `squarepeg.io/keep` is what exempts a deliberately-kept resource from that sweep. See [Clean up](#7-clean-up) below. The run id is the only one of these labels squarepeg surfaces in its own output; the others are for querying after the fact.
 
 ### Pod vs Job
 
