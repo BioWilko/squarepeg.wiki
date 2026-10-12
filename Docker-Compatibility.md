@@ -8,7 +8,6 @@ squarepeg supports the most-used subset of `docker run` flags — see the [CLI R
 |---|---|---|
 | `--network` | Container networking is a cluster-level concept, not a per-run one | Use `kubernetes.spec.dnsPolicy` / `spec.hostNetwork` in config |
 | `--privileged` | — | `kubernetes.spec.containers[].securityContext.privileged` |
-| `--gpus` | — | `kubernetes.spec.containers[].resources` (e.g. `nvidia.com/gpu: 1`) |
 | `-p`, `--publish` | No "host" to publish a port *to* on a remote cluster | Create a Kubernetes Service |
 | `-d`, `--detach` | squarepeg always attaches to stream output; there's no detached mode | — |
 | `--restart` | — | Controlled by `--mode` and, for Jobs, `job.spec.backoffLimit` in config |
@@ -36,6 +35,7 @@ These flags/behaviours *are* supported, but work differently from plain `docker 
 | `-i` forwards your terminal's stdin | Accepted, but stdin is **never actually forwarded** | The endpoint squarepeg reads container output from is read-only; real interactive attach (a websocket exec/attach channel) isn't implemented. |
 | `-t` alone just sets a tty | `-t` without `-i` also opens stdin on the container, and squarepeg warns | Some clusters reject `tty: true` with `stdin: false`. Since `-i` never forwards real input anyway, a process that then blocks reading stdin will hang — pass `-i` explicitly to acknowledge you understand this. |
 | `-m 512m` means 512 mebibytes | Converted to the equivalent k8s binary quantity (`512Mi`) | A bare `m` suffix in raw Kubernetes quantities means *milli* (thousandths), not *mebi*. Passing docker-style memory strings through unconverted would silently produce a near-zero memory limit that gets admitted and instantly OOM-kills the container. See [full conversion table](#memory-units). |
+| `--gpus all` / `--gpus device=0,1` | Only a count is accepted (`--gpus 2` or `--gpus count=2`) | The Kubernetes scheduler allocates GPUs by count and picks the devices itself; there's no "all GPUs on the node" request. |
 | Container exits 137 (OOM) with no explanation | Exit code reported as-is, but the `OOMKilled` reason is printed to `stderr` | A bare `137` is opaque; squarepeg tells you why. |
 
 ## `ENTRYPOINT` vs `CMD`

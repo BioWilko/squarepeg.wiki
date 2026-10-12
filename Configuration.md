@@ -32,8 +32,8 @@ SQUAREPEG_CONFIG=/etc/squarepeg/site.yaml squarepeg run --config ~/my-overrides.
 | `quiet`                  | bool           | Suppress squarepeg's own status messages.                                                                                                                                                                                                                                                                                                               |
 | `allow_host_path_mounts` | bool           | Opt in to `-v /host:/container` bind mounts (only sensible against a local cluster).                                                                                                                                                                                                                                                                    |
 | `split_streams`          | bool           | Reserved for splitting stdout/stderr into separate streams (depends on an apiserver feature gate; not fully wired up yet).                                                                                                                                                                                                                              |
-| `orphan_sweep`           | bool           | Delete *your own* leftover squarepeg pods/jobs in the namespace as part of each run's cleanup — both finished-but-undeleted and never-started-and-stuck. `false` disables it. Requires `list` on pods/jobs (broader than the `create`/`delete`/`get` squarepeg otherwise needs) — see [Execution Lifecycle → Clean up](Execution-Lifecycle#7-clean-up). |
-| `orphan_sweep_min_age`   | int (seconds)  | Default `300`. How long a resource must have been finished — or, for a never-started pod, how long it must have existed — before it's eligible for the sweep.                                                                                                                                                                                           |
+| `orphan_sweep`           | bool           | Delete *your own* leftover squarepeg pods/jobs in the namespace as part of each run's cleanup — both finished-but-undeleted and never-started-and-stuck. `false` disables it. Requires `list` on pods/jobs (broader than the `create`/`delete`/`get` squarepeg otherwise needs) — see [Execution Lifecycle → Clean up](Execution-Lifecycle#7-clean-up). Only affects the automatic per-run sweep; [`squarepeg clean`](CLI-Reference#squarepeg-clean) runs regardless of this setting. |
+| `orphan_sweep_min_age`   | int (seconds)  | Default `300`. How long a resource must have been finished — or, for a never-started pod, how long it must have existed — before it's eligible for the sweep. Also the default for [`squarepeg clean --min-age`](CLI-Reference#squarepeg-clean). |
 | `defaults`               | mapping        | See [`defaults`](#the-defaults-section) below.                                                                                                                                                                                                                                                                                                          |
 | `volumes`                | mapping        | Named volume sources; can also declare auto-mounts via `mount_path` — see [Volumes](#volumes) below.                                                                                                                                                                                                                                                    |
 | `kubernetes`             | mapping        | Arbitrary Kubernetes passthrough — see [below](#the-kubernetes-and-job-passthrough-sections).                                                                                                                                                                                                                                                           |
@@ -50,9 +50,24 @@ Applied whenever the equivalent CLI flag isn't given:
 | ------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `cpus`              | `--cpus`         | docker-style (e.g. `"1"`, `"0.5"`)                                                                                   |
 | `memory`            | `--memory`       | docker-style (e.g. `2g`)                                                                                             |
+| `gpus`              | `--gpus`         | whole GPUs (e.g. `1`)                                                                                                |
+| `gpu_resource`      | —                | resource name `--gpus` requests; default `nvidia.com/gpu` — see [GPUs](#gpus)                                        |
+| `gpu_runtime_class` | —                | `runtimeClassName` set on GPU pods; default `nvidia`, `null`/`""` to disable — see [GPUs](#gpus)                     |
 | `image_pull_policy` | `--pull`         | Kubernetes-native (`Always`/`IfNotPresent`/`Never`, already-cased)                                                   |
 | `workdir`           | `-w`/`--workdir` | —                                                                                                                    |
 | `env`               | `-e`/`--env`     | mapping of `KEY: value`; CLI `-e` entries win over these on a key collision, but config-only keys still get included |
+
+### GPUs
+
+`--gpus N` (or `defaults.gpus`) sets the container's GPU request and limit to `N` and, because some Kubernetes distributions (e.g. k3s/RKE2 with the NVIDIA container toolkit) only expose the GPU runtime through a RuntimeClass, also sets `runtimeClassName` on the Pod — on the Job's pod template in `--mode job`. With `--gpus 0`, or no GPUs at all, neither is set. Both names default to NVIDIA's and can be changed for clusters that differ:
+
+```yaml
+defaults:
+  gpu_resource: nvidia.com/gpu      # e.g. amd.com/gpu, or a MIG resource like nvidia.com/mig-1g.5gb
+  gpu_runtime_class: nvidia         # null or "" if your nodes already run the NVIDIA runtime by default
+```
+
+Disable `gpu_runtime_class` if your cluster has no RuntimeClass of that name (`kubectl get runtimeclass`): the apiserver rejects a Pod that names one that doesn't exist. Unlike the GPU count, the runtime class isn't *claimed* by `--gpus`, so a `kubernetes.spec.runtimeClassName` in passthrough config or a profile still overrides it.
 
 ### Volumes
 
@@ -83,7 +98,7 @@ A few things worth knowing:
 
 ### The `kubernetes` and `job` passthrough sections
 
-These merge directly into the generated manifest, letting you set **any** Kubernetes field squarepeg has no dedicated flag for — node selectors, tolerations, service accounts, image pull secrets, security contexts, GPU resources, and so on.
+These merge directly into the generated manifest, letting you set **any** Kubernetes field squarepeg has no dedicated flag for — node selectors, tolerations, service accounts, image pull secrets, security contexts, and so on.
 
 **`kubernetes.spec` (and `kubernetes.metadata`) is always a *Pod* spec/metadata, even when `--mode job` is selected.** squarepeg re-homes it under the Job's pod template automatically, so the same config file works unchanged in either mode — without this rule, switching `--mode` would silently drop every toleration and node selector you'd configured.
 
@@ -115,13 +130,10 @@ job:                                                # Job-level only; ignored in
 ```yaml
 profiles:
   gpu:
-    defaults: {cpus: "8", memory: 32g}
+    defaults: {cpus: "8", memory: 32g, gpus: 1}
     kubernetes:
       spec:
         nodeSelector: {"nvidia.com/gpu.present": "true"}
-        containers:
-          - name: main
-            resources: {limits: {"nvidia.com/gpu": 1}}
 ```
 
 ```bash

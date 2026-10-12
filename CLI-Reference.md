@@ -2,6 +2,7 @@
 
 ```
 squarepeg run [OPTIONS] IMAGE [COMMAND...]
+squarepeg clean [OPTIONS]
 squarepeg config [OPTIONS]
 squarepeg --version
 ```
@@ -39,8 +40,11 @@ squarepeg run alpine ls --color -la     # --color and -la go to `ls`, not to squ
 | `--limit-cpu VALUE` | k8s-native | CPU limit only, passed through verbatim. |
 | `--request-memory VALUE` | k8s-native (e.g. `512Mi`) | Memory request only, passed through verbatim. |
 | `--limit-memory VALUE` | k8s-native | Memory limit only, passed through verbatim. |
+| `--gpus N` | whole GPUs (`2`, or docker's `count=2`) | Sets **both** the GPU request and limit (`nvidia.com/gpu` by default), and sets `runtimeClassName: nvidia` on the Pod. docker's `all` and `device=...` forms are rejected — Kubernetes needs an explicit count and picks the devices itself. |
 
 Explicit `--request-*`/`--limit-*` flags override the `--cpus`/`--memory` shorthand for the side they name — e.g. `--memory 1g --limit-memory 2g` gives a 1Gi request and a 2Gi limit.
+
+There are no `--request-gpu`/`--limit-gpu` flags: Kubernetes doesn't allow GPUs (or any other extended resource) to be overcommitted, so the request must always equal the limit and `--gpus` already sets both. The resource name and runtime class are configurable for clusters that need something other than the NVIDIA defaults — see [Configuration → GPUs](Configuration#gpus).
 
 ### Where and how it runs
 
@@ -49,7 +53,7 @@ Explicit `--request-*`/`--limit-*` flags override the `--cpus`/`--memory` shorth
 | `--mode pod\|job` | Create a Pod (default) or a Job. See [Execution Lifecycle](Execution-Lifecycle#pod-vs-job) for the difference. |
 | `-n`, `--namespace NAME` | Target namespace. Falls back to config, then the kubeconfig context's namespace (or the in-cluster service account's namespace — see [Execution Lifecycle → Connect to the cluster](Execution-Lifecycle#3-connect-to-the-cluster)), then `default`. |
 | `--context NAME` | kubeconfig context to use, instead of the current one. If this fails to load, squarepeg does **not** fall back to in-cluster config — see [Execution Lifecycle → Connect to the cluster](Execution-Lifecycle#3-connect-to-the-cluster). |
-| `--timeout SECONDS` | How long to wait for the container to *start* (image pull, scheduling, container creation) before giving up. Default 300. Once the container is running, log streaming and the wait for completion are unbounded — this timeout only bounds startup. |
+| `--timeout SECONDS` | How long to wait for the container to *start* (image pull, scheduling, container creation) before giving up. Default 300. Once the container is running, log streaming and the wait for completion are unbounded — this timeout only bounds startup. Warnings that explain a slow start are printed as they occur, and Ctrl+C ends the wait early. |
 
 ### Lifecycle
 
@@ -61,7 +65,7 @@ Explicit `--request-*`/`--limit-*` flags override the `--cpus`/`--memory` shorth
 | `--quiet` | Suppress squarepeg's own status/progress messages (still prints container output). |
 | `--no-color` | Disable colour and progress animation in squarepeg's own `stderr` output. See [Colour and progress output](#colour-and-progress-output) below. |
 
-There is intentionally **no flag** to disable the orphan sweep — it's controlled by the `orphan_sweep`/`orphan_sweep_min_age` config keys instead (see [Configuration](Configuration)), since the reasons to disable it are cluster/policy-level, not per-invocation.
+There is intentionally **no flag** to disable the orphan sweep — it's controlled by the `orphan_sweep`/`orphan_sweep_min_age` config keys instead (see [Configuration](Configuration)), since the reasons to disable it are cluster/policy-level, not per-invocation. For on-demand cleanup outside a run, use [`squarepeg clean`](#squarepeg-clean).
 
 ### Config
 
@@ -85,6 +89,39 @@ Use this to debug "why is my namespace/resource/whatever what it is" once you ha
 
 `squarepeg config show` is a supported alias for the exact same thing — `show` is optional, and both forms keep working indefinitely.
 
+## `squarepeg clean`
+
+```
+squarepeg clean [--dry-run] [--min-age SECONDS] [-n NAMESPACE] [--context NAME] [--quiet] [--no-color] [--config PATH]... [--no-default-config] [--profile NAME]
+```
+
+Deletes this user's own orphaned Pods/Jobs on demand — the same two categories the [automatic per-run sweep](Execution-Lifecycle#the-orphan-sweep) uses (finished-but-undeleted, and stuck-before-starting on a fail-fast image/container error), without starting a new Pod/Job to do it. Scoped to your own resources only, and `--keep`'d resources are always exempt — there is no flag to override either. **Runs regardless of the `orphan_sweep` config key**, which only governs the automatic sweep that rides along with `run`.
+
+**There is no confirmation prompt.** Every candidate is, by construction, either already finished or stuck and unable to ever start, so nothing running is ever at risk — the same guarantee the automatic sweep already relies on every time `squarepeg run` finishes. Use `--dry-run` to preview what would be deleted before running for real. If you need to protect a specific resource that would otherwise qualify, `--keep` it *before* it becomes an orphan, or add the label after the fact: `kubectl label pod NAME squarepeg.io/keep=true`.
+
+| Flag | Description |
+|---|---|
+| `--dry-run` | List candidates on `stdout`, one per line (`kind/name`, category, and a human-readable age/reason), and delete nothing. Never colourised, so it pipes cleanly — e.g. `squarepeg clean --dry-run \| awk '{print $1}' \| xargs kubectl delete`. |
+| `--min-age SECONDS` | How long a resource must have been eligible (finished, or stuck) before `clean` will touch it. Default: the resolved `orphan_sweep_min_age` config value, else `300`. `0` is allowed, but see the caveat below. |
+| `-n`, `--namespace NAME` | Target namespace. Same resolution as `run`'s `-n`. |
+| `--context NAME` | kubeconfig context to use. Same semantics as `run`'s `--context`. |
+| `--quiet` | Suppress status output (`--dry-run`'s `stdout` listing is unaffected — it's data, not chatter). |
+| `--no-color` | Disable colour/animation, same as `run`. |
+| `--config` / `--no-default-config` / `--profile` | Same as `run` — needed since `--namespace`/`--quiet`/`--min-age` can all come from config. |
+
+**About `--min-age 0`:** the category gate (finished, or stuck on a fail-fast reason) is what makes deletion safe with respect to work in progress — age alone doesn't guard against that. What the age threshold *does* guard against is a narrower race: another shell of yours whose pod just reached `Succeeded` but hasn't yet read its exit code (`extract_exit_code` runs a moment after the pod goes terminal). Deleting it out from under that in-flight read would make that other run silently report `125` instead of the container's real exit code. The default threshold exists to make that window practically impossible to hit; `--min-age 0` removes that margin entirely, so use it only when you're sure no other invocation of yours is mid-cleanup.
+
+Examples:
+
+```bash
+$ squarepeg clean --dry-run
+pod/squarepeg-alpine-a1b2c3   terminal  finished 10m12s ago
+pod/squarepeg-badimage-9f0e   stuck     ImagePullBackOff for 3h14m
+job/squarepeg-bwa-77aa11      terminal  finished 2d4h ago
+
+$ squarepeg clean --min-age 0 -n my-ns
+```
+
 ## Colour and progress output
 
 squarepeg's own status/progress output (banners, stage-transition lines, spinners, warnings — everything going through `[squarepeg:<run-id>] ...`) is coloured and, on a real terminal, animated with a spinner for stages that can take a noticeable while (image pull, waiting for a container to start, waiting for it to finish, deleting, sweeping orphans). All of it is written to **stderr only** — it never touches `stdout`, so a redirected `squarepeg run ... > out.txt` captures exactly the container's own output, and `--dry-run`/`--dry-run-server`'s YAML is never colourised or decorated regardless of any of the settings below.
@@ -99,11 +136,12 @@ The tag is the *same value* as the `squarepeg.io/run-id` label on the Pod/Job th
 kubectl get pods -l squarepeg.io/run-id=1a2b3c4d
 ```
 
-`squarepeg config` has no run associated with it and prints the plain `[squarepeg] ` prefix. `--dry-run-server` is tagged (it contacts the cluster, and the manifest it validates carries that run id); `--dry-run` prints only the manifest to `stdout` and no status lines at all. See [Execution Lifecycle → Labels](Execution-Lifecycle#labels).
+`squarepeg config` has no run associated with it and prints the plain `[squarepeg] ` prefix. `--dry-run-server` is tagged (it contacts the cluster, and the manifest it validates carries that run id); `--dry-run` prints only the manifest to `stdout` and no status lines at all. `squarepeg clean` also generates and shows its own tag, for the same parallel-invocation reason — but since `clean` creates nothing, that tag corresponds to no `squarepeg.io/run-id` label; it's a display-only correlation id for that invocation of `clean` itself. See [Execution Lifecycle → Labels](Execution-Lifecycle#labels).
 
 | Mechanism | Effect |
 |---|---|
 | Not a terminal (piped/redirected `stderr`) | Colour and animation are both off automatically; status lines print once, plainly, including any "this can take a while" hint upfront. |
+| Real terminal | The spinner line redraws in place about four times a second, and is truncated with `…` to fit the terminal width so it never wraps. If a stage runs long (e.g. waiting for a pod to schedule or pull a large image), a "this can take a while" hint is printed **once**, on its own line above the spinner. |
 | `--quiet` | Suppresses all of squarepeg's own output, colour and animation included. |
 | `--no-color` | Forces colour and animation off, even on a real terminal. |
 | `$NO_COLOR` (any non-empty value) | Same as `--no-color`, the [community convention](https://no-color.org/). |
@@ -129,7 +167,7 @@ If you redirect `stderr` into the same stream as `stdout` (`2>&1`), pass `--no-c
 |---|---|
 | container's own exit code | The container ran and exited; squarepeg reports that code verbatim (including e.g. `137` for an OOM kill — squarepeg also prints the `OOMKilled` reason to `stderr` since a bare 137 is opaque). |
 | `2` | Usage error: bad flag value, unsupported flag, malformed config. |
-| `125` | squarepeg itself failed to run the container to completion (couldn't create the resource, image pull failure, startup timeout, couldn't determine the exit code, etc.) — matches `docker run`'s own convention for "the runner failed", as distinct from the container's own exit code. |
+| `125` | squarepeg itself failed to run the container to completion (couldn't create the resource, image pull failure, startup timeout, couldn't determine the exit code, etc.) — matches `docker run`'s own convention for "the runner failed", as distinct from the container's own exit code. Also used by `squarepeg clean` if it failed to list resources, or found some orphans but failed to delete one or more of them. |
 | `130` | Interrupted (Ctrl+C / SIGTERM) — `128 + SIGINT`, standard shell convention. |
 
 See [Troubleshooting](Troubleshooting) for the full table of specific failure conditions and what squarepeg tells you about each one.

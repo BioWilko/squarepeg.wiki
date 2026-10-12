@@ -37,7 +37,7 @@ A handful of things worth knowing:
 Interpolation happens **per config file, immediately after parsing and before validation** — before files are merged together, and before profile selection. Two consequences worth knowing:
 
 - **Error messages name the exact file**, since interpolation happens before layers get flattened together.
-- **It's eager over the whole document**, including `profiles.*` bodies you haven't selected with `--profile`. A `${VAR}` reference inside an unused profile is still a hard error on every invocation. This matches how squarepeg already validates every profile's schema regardless of selection — see [Configuration → Profiles](Configuration#profiles).
+- **It's eager over the whole document**, including `profiles.*` bodies you haven't selected with `--profile`. A `${VAR}` reference inside an unused profile is still a hard error on every invocation. This matches how squarepeg validates every profile's schema regardless of selection — see [Configuration → Profiles](Configuration#profiles).
 
 ## Type coercion
 

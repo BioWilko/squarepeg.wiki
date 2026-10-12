@@ -74,6 +74,15 @@ This list matters beyond the current invocation, too: a pod left behind by a squ
 
 If the pod is still `Pending` and something's blocking it (insufficient resources, an unschedulable node selector, an unbound PVC), squarepeg surfaces the relevant Kubernetes **events** to `stderr` — the difference between "it just hung" and "0/12 nodes available: insufficient memory".
 
+**Warning events are printed as they happen** during the startup wait. While waiting for startup, squarepeg checks the pod's events every few seconds and prints each new `Warning` once — a `FailedScheduling` for `Insufficient nvidia.com/gpu`, a `FailedMount`, a `FailedCreatePodSandBox` for a missing runtime handler, and so on. In `--mode job` the Job's own events are watched too while squarepeg waits for it to create a pod, which is where an exceeded ResourceQuota shows up (`FailedCreate`). The first warning is followed by a note that squarepeg is **still waiting** until `--timeout`:
+
+```
+[squarepeg:52f11793] squarepeg-apiblast-552875: FailedScheduling: 0/11 nodes are available: 3 Insufficient nvidia.com/gpu, ...
+[squarepeg:52f11793] this may not resolve on its own, but squarepeg will keep waiting until the 60s --timeout in case it does (e.g. a node scaling up); Ctrl+C to give up now
+```
+
+It deliberately doesn't fail on these: many do clear by themselves — a cluster autoscaler adding a node, a PVC binding, a GPU being freed by another pod. If you can see it won't, Ctrl+C stops the wait straight away (see [Interrupt handling](#interrupt-handling-ctrl-c)). If the timeout does expire, the full event list is printed, minus any warnings already shown.
+
 Once the container reaches `Running` (or has already terminated by the time squarepeg checks), startup is considered complete and the timeout no longer applies.
 
 ## 5. Stream logs
@@ -101,7 +110,7 @@ Once the container reaches `Succeeded`/`Failed`, squarepeg reads its final conta
 | Default | The Pod/Job is deleted once the exit code has been captured. Job deletion uses `propagationPolicy: Background` explicitly, so the child pod isn't orphaned. Deletion tolerates a 404 (already gone) without erroring. |
 | `--keep` | Nothing is deleted, and it is labelled (`squarepeg.io/keep`) so future runs' orphan sweeps skip it too. squarepeg prints the exact `kubectl describe`/`kubectl logs` commands to inspect it afterwards. |
 | Job's `ttlSecondsAfterFinished` | A backstop for *completed* Jobs, independent of squarepeg's own cleanup — if squarepeg itself is `kill -9`'d before it can delete anything, the cluster cleans up the Job on its own after this TTL elapses. Bare Pods have no such mechanism at all, which is exactly why the orphan sweep below exists. |
-| Orphan sweep | Runs on every invocation, alongside (never instead of) the delete above — see below. |
+| Orphan sweep | Runs on every invocation, alongside (never instead of) the delete above — see below. Also available on demand via [`squarepeg clean`](CLI-Reference#squarepeg-clean). |
 
 ### The orphan sweep
 
@@ -117,7 +126,11 @@ Key properties:
 - **`--keep`'d resources are exempt**, via the `squarepeg.io/keep` label.
 - **Best-effort and cannot affect this run's own exit code.** A sweep failure (a transient API error, insufficient RBAC, anything) is logged to `stderr` and swallowed — it never changes the outcome of the run it rode along with.
 - **Orthogonal to `--keep`/`cleanup: false`** — a kept run still sweeps *other* orphans; these are independent decisions about independent resources.
-- Configurable via `orphan_sweep` (bool, default `true`) and `orphan_sweep_min_age` (seconds, default `300`) — see [Configuration](Configuration). No CLI flag exists for either; the sweep needs `list` permission on pods and Jobs in the namespace.
+- Configurable via `orphan_sweep` (bool, default `true`) and `orphan_sweep_min_age` (seconds, default `300`) — see [Configuration](Configuration). No CLI flag exists for either on `squarepeg run` — the automatic sweep is deliberately config-only, since the reasons to change it are cluster/policy-level. The equivalent knob for an on-demand sweep is [`squarepeg clean --min-age`](CLI-Reference#squarepeg-clean), which defaults to this same config value. The sweep needs `list` permission on pods and Jobs in the namespace.
+
+#### Cleaning up on demand
+
+`squarepeg clean` runs this exact discovery-and-deletion logic standalone, without starting a new Pod/Job. It's unaffected by `orphan_sweep: false` (that key only silences the automatic sweep above) and has no confirmation prompt, since the same category gating makes every candidate provably safe to delete — pass `--dry-run` to preview first. See [CLI Reference → `squarepeg clean`](CLI-Reference#squarepeg-clean).
 
 ## Interrupt handling (Ctrl-C)
 
@@ -129,6 +142,8 @@ squarepeg installs handlers for `SIGINT`/`SIGTERM` for the duration of a run, im
 | **Second** Ctrl+C | Abandons cleanup immediately — the Pod/Job is left running in the cluster, and the orphan sweep is skipped too. Prints its name so you can find and manage it manually (`kubectl describe`/`kubectl delete`). |
 
 Exit code on interrupt is always `130` (`128 + SIGINT`), the standard shell convention.
+
+An interrupt takes effect within a few seconds at any stage, including the startup wait: squarepeg watches the cluster in short slices (about 2s while waiting for the pod to start or for a Job to create one, 5s once it's running) and checks for an interrupt between them, so Ctrl+C on a pod stuck `Pending` doesn't have to sit out the rest of `--timeout`.
 
 ## Dry run
 
