@@ -41,7 +41,7 @@ Interpolation happens **per config file, immediately after parsing and before va
 
 ## Type coercion
 
-Substitution always produces a Python **string** — it never tries to guess that `${N}` should become an integer just because `N` happens to hold `"3"`. squarepeg's own settings that aren't naturally strings (`timeout`, `quiet`, `cleanup`, `allow_host_path_mounts`) are explicitly coerced from a string if needed (e.g. `timeout: "${TIMEOUT:-300}"` works fine, and `cleanup: "${CLEANUP:-false}"` correctly becomes the boolean `False`, not the string `"false"`).
+Substitution always produces a Python **string** — it never tries to guess that `${N}` should become an integer just because `N` happens to hold `"3"`. squarepeg's own settings that aren't naturally strings (`timeout`, `quiet`, `cleanup`, `allow_host_path_mounts`, `lenient_tls`) are explicitly coerced from a string if needed (e.g. `timeout: "${TIMEOUT:-300}"` works fine, and `cleanup: "${CLEANUP:-false}"` correctly becomes the boolean `False`, not the string `"false"`).
 
 **This coercion does *not* extend into the `kubernetes`/`job` passthrough sections.** An integer or boolean field there — `job.spec.backoffLimit`, a container's `readOnly` — must stay literal YAML (`backoffLimit: 3`), not an interpolated string (`backoffLimit: "${N}"`), or the apiserver will reject the manifest. `--dry-run` shows you the quoted value immediately if this happens, so the failure is cheap to diagnose.
 
